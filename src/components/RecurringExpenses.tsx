@@ -2,7 +2,7 @@ import { FormEvent, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db';
 import { Property, RecurringExpense } from '../types';
-import { EXPENSE_CATEGORIES } from '../data';
+import { getAllCategoryItems } from '../categories';
 import {
   formatAmountInput,
   formatKRW,
@@ -51,7 +51,7 @@ export function RecurringExpenses({ properties }: Props) {
   const [message, setMessage] = useState<string | null>(null);
 
   const categorySuggestions = useMemo(() => {
-    const set = new Set<string>(EXPENSE_CATEGORIES);
+    const set = new Set<string>(getAllCategoryItems());
     allExpenses.forEach((e) => e.category && set.add(e.category));
     recurring.forEach((r) => r.category && set.add(r.category));
     return Array.from(set);

@@ -5,6 +5,12 @@ import { Property } from '../types';
 import { COUNTRIES, PLATFORMS } from '../data';
 import { buildCSV } from '../utils';
 import {
+  addCustomCategory,
+  getAllCategoryGroups,
+  loadCustomCategoryGroups,
+  removeCustomCategory,
+} from '../categories';
+import {
   addProperty,
   clearAll,
   deleteBooking,
@@ -140,6 +146,35 @@ export function Settings() {
   const [gmail, setGmail] = useState<GmailConnection | null>(null);
   const [gmailBusy, setGmailBusy] = useState(false);
   const [gmailMessage, setGmailMessage] = useState<string | null>(null);
+
+  // 사용자 정의 비용 카테고리 관리
+  const [customCats, setCustomCats] = useState(() =>
+    loadCustomCategoryGroups(),
+  );
+  const [catMajor, setCatMajor] = useState('기타');
+  const [catMajorNewMode, setCatMajorNewMode] = useState(false);
+  const [catNewMajor, setCatNewMajor] = useState('');
+  const [catItem, setCatItem] = useState('');
+  const majorOptions = getAllCategoryGroups().map((g) => g.major);
+
+  const handleAddCategory = () => {
+    const item = catItem.trim();
+    if (!item) return;
+    const major = catMajorNewMode ? catNewMajor.trim() || '기타' : catMajor;
+    addCustomCategory(major, item);
+    setCustomCats(loadCustomCategoryGroups());
+    setCatItem('');
+    if (catMajorNewMode) {
+      setCatMajorNewMode(false);
+      setCatMajor(major);
+    }
+  };
+
+  const handleRemoveCategory = (major: string, item: string) => {
+    if (!confirm(`'${item}' 카테고리를 목록에서 삭제할까요? (이미 저장된 비용은 그대로 남아요)`)) return;
+    removeCustomCategory(major, item);
+    setCustomCats(loadCustomCategoryGroups());
+  };
 
   const loadGmail = async () => {
     const { data: token } = await supabase
@@ -630,6 +665,97 @@ export function Settings() {
           >
             + 숙소 추가
           </button>
+        </div>
+      </section>
+
+      <section className="section">
+        <h2>비용 카테고리</h2>
+        <div className="card">
+          {customCats.length === 0 && (
+            <p className="muted small" style={{ marginTop: 0 }}>
+              직접 추가한 카테고리가 없어요. 대분류를 고르고 소분류
+              이름을 입력해 추가하면 비용 입력 시 목록에 나타나요.
+            </p>
+          )}
+          {customCats.map((g) =>
+            g.items.map((item) => (
+              <div key={`${g.major}|${item}`} className="property-row">
+                <span className="property-row-name">
+                  {item}
+                  <span className="badge">{g.major}</span>
+                </span>
+                <span className="property-row-actions">
+                  <button
+                    className="btn"
+                    style={{ color: 'var(--neg)' }}
+                    onClick={() => handleRemoveCategory(g.major, item)}
+                  >
+                    삭제
+                  </button>
+                </span>
+              </div>
+            )),
+          )}
+          <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+            {catMajorNewMode ? (
+              <input
+                type="text"
+                value={catNewMajor}
+                onChange={(e) => setCatNewMajor(e.target.value)}
+                placeholder="새 대분류"
+                autoComplete="off"
+                style={{ flex: 1, minWidth: 0 }}
+              />
+            ) : (
+              <select
+                value={catMajor}
+                onChange={(e) => {
+                  if (e.target.value === '__new_major__') {
+                    setCatMajorNewMode(true);
+                    setCatNewMajor('');
+                  } else {
+                    setCatMajor(e.target.value);
+                  }
+                }}
+                style={{ flex: 1, minWidth: 0 }}
+              >
+                {majorOptions.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+                <option value="__new_major__">+ 새 대분류…</option>
+              </select>
+            )}
+            <input
+              type="text"
+              value={catItem}
+              onChange={(e) => setCatItem(e.target.value)}
+              placeholder="소분류 (예: 청소비)"
+              autoComplete="off"
+              style={{ flex: 1, minWidth: 0 }}
+            />
+            <button
+              className="btn primary"
+              onClick={handleAddCategory}
+              disabled={!catItem.trim()}
+            >
+              추가
+            </button>
+          </div>
+          {catMajorNewMode && (
+            <button
+              className="btn block"
+              style={{ marginTop: 8 }}
+              onClick={() => setCatMajorNewMode(false)}
+            >
+              대분류 목록에서 선택
+            </button>
+          )}
+          <p className="muted small">
+            추가한 카테고리는 비용 입력 폼과 홈 화면 대분류 집계에
+            반영돼요. 삭제해도 이미 저장된 비용은 지워지지 않아요.
+          </p>
         </div>
       </section>
 

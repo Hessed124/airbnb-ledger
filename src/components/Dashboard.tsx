@@ -7,7 +7,8 @@ import {
   TrendingDown,
 } from 'lucide-react';
 import { db } from '../db';
-import { COUNTRIES, PLATFORMS, categoryMajor } from '../data';
+import { COUNTRIES, PLATFORMS } from '../data';
+import { resolveCategoryMajor } from '../categories';
 import { flagEmoji, formatKRW, monthRange, prorateBookingForMonth } from '../utils';
 import { DonutChart } from './DonutChart';
 import { Modal } from './Modal';
@@ -177,7 +178,7 @@ export function Dashboard() {
   const expenseSegments = useMemo(() => {
     const map = new Map<string, number>();
     expenses.forEach((e) => {
-      const major = categoryMajor(e.category);
+      const major = resolveCategoryMajor(e.category);
       map.set(major, (map.get(major) ?? 0) + e.amount);
     });
     return Array.from(map.entries())
@@ -586,7 +587,7 @@ function DrilldownModal({
 
   // expense category (대분류 기준 롤업)
   const list = expenses.filter(
-    (e) => categoryMajor(e.category) === drilldown.category,
+    (e) => resolveCategoryMajor(e.category) === drilldown.category,
   );
   const sorted = [...list].sort((a, b) => b.date.localeCompare(a.date));
   const total = sorted.reduce((s, e) => s + e.amount, 0);

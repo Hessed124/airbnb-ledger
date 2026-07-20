@@ -2,7 +2,11 @@ import { FormEvent, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db';
 import { Expense, ExpenseCategory, Property } from '../types';
-import { EXPENSE_CATEGORIES, EXPENSE_CATEGORY_GROUPS } from '../data';
+import {
+  addCustomCategory,
+  getAllCategoryGroups,
+  resolveCategoryMajor,
+} from '../categories';
 import {
   formatAmountInput,
   getRecentCategories,
@@ -36,23 +40,33 @@ export function ExpenseForm({ expense, properties, onClose }: Props) {
   );
 
   const allExpenses = useLiveQuery(() => db.expenses.toArray()) ?? [];
+  const [groups, setGroups] = useState(() => getAllCategoryGroups());
   const categorySuggestions = useMemo(() => {
-    const set = new Set<string>(EXPENSE_CATEGORIES);
+    const set = new Set<string>(groups.flatMap((g) => g.items));
     allExpenses.forEach((e) => {
       if (e.category) set.add(e.category);
     });
     return Array.from(set);
-  }, [allExpenses]);
+  }, [allExpenses, groups]);
 
   const recentCategories = useMemo(() => getRecentCategories(3), []);
   const knownItems = useMemo(
-    () => new Set<string>(EXPENSE_CATEGORY_GROUPS.flatMap((g) => g.items)),
-    [],
+    () => new Set<string>(groups.flatMap((g) => g.items)),
+    [groups],
   );
   // 등록된 소분류가 아니면(사용자 직접 입력값) 처음부터 직접입력 모드
   const [customMode, setCustomMode] = useState(
     () => !!expense?.category && !knownItems.has(expense.category),
   );
+  // 직접입력 시 새 카테고리가 소속될 대분류
+  const [customMajor, setCustomMajor] = useState(() =>
+    expense?.category ? resolveCategoryMajor(expense.category) : '기타',
+  );
+  const [newMajorMode, setNewMajorMode] = useState(false);
+  const [newMajor, setNewMajor] = useState('');
+  // 복사 모드: 기존 비용의 값을 그대로 채운 채 '새 비용'으로 저장
+  const [copyMode, setCopyMode] = useState(false);
+  const isEditing = !!expense?.id && !copyMode;
   const [amountStr, setAmountStr] = useState(
     expense ? formatAmountInput(String(expense.amount)) : '',
   );
@@ -74,7 +88,17 @@ export function ExpenseForm({ expense, properties, onClose }: Props) {
 
     setSubmitting(true);
     try {
-      if (expense?.id) {
+      // 직접 입력한 새 카테고리는 선택한 대분류 아래에 등록
+      const trimmedCategory = category.trim();
+      if (customMode && trimmedCategory && !knownItems.has(trimmedCategory)) {
+        const major = newMajorMode
+          ? newMajor.trim() || '기타'
+          : customMajor;
+        addCustomCategory(major, trimmedCategory);
+        setGroups(getAllCategoryGroups());
+      }
+
+      if (isEditing && expense?.id) {
         await updateExpense(expense.id, data);
       } else {
         await addExpense(data);
@@ -85,7 +109,7 @@ export function ExpenseForm({ expense, properties, onClose }: Props) {
       });
       trackRecentCategory(category);
 
-      if (keepOpen && !expense) {
+      if (keepOpen && !isEditing) {
         setAmountStr('');
         setNotes('');
       } else {
@@ -117,8 +141,19 @@ export function ExpenseForm({ expense, properties, onClose }: Props) {
   };
 
   return (
-    <Modal title={expense ? '비용 수정' : '비용 추가'} onClose={onClose}>
+    <Modal
+      title={isEditing ? '비용 수정' : copyMode ? '비용 복사' : '비용 추가'}
+      onClose={onClose}
+    >
       <form onSubmit={handleSubmit} className="form">
+        {copyMode && (
+          <p
+            className="muted small"
+            style={{ margin: 0 }}
+          >
+            기존 비용을 복사한 새 항목이에요. 날짜는 오늘로 바꿔뒀어요.
+          </p>
+        )}
         <label>
           숙소
           <select
@@ -156,15 +191,63 @@ export function ExpenseForm({ expense, properties, onClose }: Props) {
           )}
           {customMode ? (
             <>
+              <div style={{ display: 'flex', gap: 8 }}>
+                {newMajorMode ? (
+                  <>
+                    <input
+                      type="text"
+                      value={newMajor}
+                      onChange={(e) => setNewMajor(e.target.value)}
+                      placeholder="새 대분류 이름 (예: 인건비)"
+                      autoComplete="off"
+                      style={{ flex: 1 }}
+                    />
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => setNewMajorMode(false)}
+                    >
+                      목록
+                    </button>
+                  </>
+                ) : (
+                  <select
+                    value={customMajor}
+                    onChange={(e) => {
+                      if (e.target.value === '__new_major__') {
+                        setNewMajorMode(true);
+                        setNewMajor('');
+                      } else {
+                        setCustomMajor(e.target.value);
+                      }
+                    }}
+                    style={{ flex: 1 }}
+                  >
+                    {groups.map((g) => (
+                      <option key={g.major} value={g.major}>
+                        대분류: {g.major}
+                      </option>
+                    ))}
+                    <option value="__new_major__">+ 새 대분류…</option>
+                  </select>
+                )}
+              </div>
               <input
                 type="text"
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
                 list="cat-suggestions"
                 required
-                placeholder="예: 청소비, 광고비, 인테리어…"
+                placeholder="소분류 이름 (예: 청소비, 광고비…)"
                 autoComplete="off"
               />
+              {category.trim() && !knownItems.has(category.trim()) && (
+                <p className="muted small" style={{ margin: '4px 0 0' }}>
+                  저장하면 '
+                  {newMajorMode ? newMajor.trim() || '기타' : customMajor}'
+                  대분류 아래 카테고리로 등록돼요.
+                </p>
+              )}
               <button
                 type="button"
                 className="link-btn"
@@ -201,7 +284,7 @@ export function ExpenseForm({ expense, properties, onClose }: Props) {
               <option value="" disabled>
                 카테고리 선택…
               </option>
-              {EXPENSE_CATEGORY_GROUPS.map((g) => (
+              {groups.map((g) => (
                 <optgroup key={g.major} label={g.major}>
                   {g.items.map((it) => (
                     <option key={it} value={it}>
@@ -252,7 +335,7 @@ export function ExpenseForm({ expense, properties, onClose }: Props) {
           />
         </label>
 
-        {!expense && (
+        {!isEditing && (
           <label className="checkbox-row">
             <input
               type="checkbox"
@@ -264,16 +347,29 @@ export function ExpenseForm({ expense, properties, onClose }: Props) {
         )}
 
         <div className="form-actions">
-          {expense && (
-            <button
-              type="button"
-              className="btn"
-              style={{ color: 'var(--neg)' }}
-              onClick={handleDelete}
-              disabled={submitting}
-            >
-              삭제
-            </button>
+          {isEditing && (
+            <>
+              <button
+                type="button"
+                className="btn"
+                style={{ color: 'var(--neg)' }}
+                onClick={handleDelete}
+                disabled={submitting}
+              >
+                삭제
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setCopyMode(true);
+                  setDate(todayYmd());
+                }}
+                disabled={submitting}
+              >
+                복사
+              </button>
+            </>
           )}
           <button
             type="button"

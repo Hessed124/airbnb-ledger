@@ -132,9 +132,9 @@ export function Bookings() {
   return (
     <div className="screen">
       <div className="screen-header">
-        <h1>예약</h1>
+        <h1>수입</h1>
         <button className="btn primary" onClick={handleAdd}>
-          + 추가
+          + 수입 추가
         </button>
       </div>
 

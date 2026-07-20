@@ -1,7 +1,7 @@
 import {
   Home,
   CalendarDays,
-  BedDouble,
+  Wallet,
   Receipt,
   Settings as SettingsIcon,
 } from 'lucide-react';
@@ -10,7 +10,7 @@ import { Tab } from '../App';
 const TABS: { value: Tab; label: string; Icon: typeof Home }[] = [
   { value: 'dashboard', label: '홈', Icon: Home },
   { value: 'calendar', label: '캘린더', Icon: CalendarDays },
-  { value: 'bookings', label: '예약', Icon: BedDouble },
+  { value: 'bookings', label: '수입', Icon: Wallet },
   { value: 'expenses', label: '비용', Icon: Receipt },
   { value: 'settings', label: '설정', Icon: SettingsIcon },
 ];

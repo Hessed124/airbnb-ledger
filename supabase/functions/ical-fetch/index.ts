@@ -1,6 +1,20 @@
 // Airbnb iCal CORS proxy
 // 클라이언트에서 직접 fetch가 막혀서 (CORS), 이 edge function이 우회.
-// Authentication: Supabase JWT 자동 검증 (verify_jwt = true 기본).
+// Authentication: 함수 설정의 "Verify JWT with legacy secret" 은 끈다.
+//   (새 프로젝트는 ECC 서명 키라 legacy 검증을 켜면 로그인 사용자도 401)
+//   대신 아래 requireUser() 로 Supabase Auth 에 사용자 토큰을 직접 확인한다.
+
+async function requireUser(req: Request): Promise<boolean> {
+  const auth = req.headers.get('Authorization') ?? '';
+  const apikey = req.headers.get('apikey') ?? '';
+  if (!auth.startsWith('Bearer ') || !apikey) return false;
+  const supabaseUrl = Deno.env.get('SUPABASE_URL');
+  if (!supabaseUrl) return false;
+  const r = await fetch(`${supabaseUrl}/auth/v1/user`, {
+    headers: { Authorization: auth, apikey },
+  });
+  return r.ok;
+}
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -40,6 +54,13 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
+    if (!(await requireUser(req))) {
+      return new Response(JSON.stringify({ error: 'unauthorized' }), {
+        status: 401,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
     const body = await req.json().catch(() => ({}));
     const url = (body as { url?: string }).url;
 

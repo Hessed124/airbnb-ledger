@@ -392,12 +392,14 @@ export function Settings() {
     const props = await db.properties.toArray();
     const bookings = await db.bookings.toArray();
     const expenses = await db.expenses.toArray();
+    const incomes = await db.incomes.toArray();
     const data = {
       version: 2,
       exportedAt: new Date().toISOString(),
       properties: props,
       bookings,
       expenses,
+      incomes,
     };
     const blob = new Blob([JSON.stringify(data, null, 2)], {
       type: 'application/json',
@@ -410,6 +412,7 @@ export function Settings() {
     const props = await db.properties.toArray();
     const bookings = await db.bookings.toArray();
     const expenses = await db.expenses.toArray();
+    const incomes = await db.incomes.toArray();
 
     const propMap = new Map(props.map((p) => [p.id, p.name]));
     const platformMap = new Map(PLATFORMS.map((p) => [p.value, p.label]));
@@ -460,6 +463,22 @@ export function Settings() {
         '',
         e.amount,
         e.notes ?? '',
+      ]);
+    });
+
+    incomes.forEach((i) => {
+      rows.push([
+        i.date,
+        '기타수입',
+        i.propertyId ? (propMap.get(i.propertyId) ?? '') : '공통',
+        i.category,
+        '',
+        '',
+        '',
+        '',
+        i.amount,
+        '',
+        i.notes ?? '',
       ]);
     });
 

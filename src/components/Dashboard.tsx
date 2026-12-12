@@ -13,6 +13,8 @@ import { flagEmoji, formatKRW, monthRange, prorateBookingForMonth } from '../uti
 import { DonutChart } from './DonutChart';
 import { Modal } from './Modal';
 
+const OTHER_INCOME_LABEL = '기타 수입';
+
 const CATEGORY_PALETTE = [
   '#C45A3A', // terracotta
   '#5C7A6E', // sage
@@ -101,7 +103,29 @@ export function Dashboard() {
       [prevRange.start, prevRange.end],
     ) ?? [];
 
-  const totalRevenue = bookings.reduce((s, b) => s + b.proratedRevenue, 0);
+  // 예약 외 수입 (입금일 기준)
+  const incomes =
+    useLiveQuery(
+      () =>
+        db.incomes
+          .where('date')
+          .between(range.start, range.end, true, true)
+          .toArray(),
+      [range.start, range.end],
+    ) ?? [];
+  const prevIncomes =
+    useLiveQuery(
+      () =>
+        db.incomes
+          .where('date')
+          .between(prevRange.start, prevRange.end, true, true)
+          .toArray(),
+      [prevRange.start, prevRange.end],
+    ) ?? [];
+  const otherIncomeTotal = incomes.reduce((s, i) => s + i.amount, 0);
+
+  const bookingRevenue = bookings.reduce((s, b) => s + b.proratedRevenue, 0);
+  const totalRevenue = bookingRevenue + otherIncomeTotal;
   const totalExpense = expenses.reduce((s, e) => s + e.amount, 0);
   const profit = totalRevenue - totalExpense;
   const totalNights = bookings.reduce((s, b) => s + b.proratedNights, 0);
@@ -112,7 +136,8 @@ export function Dashboard() {
       : 0;
 
   const prevProfit =
-    prevBookings.reduce((s, b) => s + b.proratedRevenue, 0) -
+    prevBookings.reduce((s, b) => s + b.proratedRevenue, 0) +
+    prevIncomes.reduce((s, i) => s + i.amount, 0) -
     prevExpenses.reduce((s, e) => s + e.amount, 0);
 
   const deltaPct =
@@ -163,17 +188,23 @@ export function Dashboard() {
     };
   });
 
-  const revenueSegments = useMemo(
-    () =>
-      byProperty
-        .filter((p) => p.revenue > 0)
-        .map((p) => ({
-          label: p.property.name,
-          value: p.revenue,
-          color: p.property.color,
-        })),
-    [byProperty],
-  );
+  const revenueSegments = useMemo(() => {
+    const segs = byProperty
+      .filter((p) => p.revenue > 0)
+      .map((p) => ({
+        label: p.property.name,
+        value: p.revenue,
+        color: p.property.color,
+      }));
+    if (otherIncomeTotal > 0) {
+      segs.push({
+        label: OTHER_INCOME_LABEL,
+        value: otherIncomeTotal,
+        color: '#9A8B7B',
+      });
+    }
+    return segs;
+  }, [byProperty, otherIncomeTotal]);
 
   const expenseSegments = useMemo(() => {
     const map = new Map<string, number>();
@@ -275,7 +306,10 @@ export function Dashboard() {
               total={totalRevenue}
               segments={revenueSegments}
               defaultLabel="숙소 수"
-              defaultValue={String(revenueSegments.length)}
+              defaultValue={String(
+                revenueSegments.filter((s) => s.label !== OTHER_INCOME_LABEL)
+                  .length,
+              )}
               onSegmentClick={(label) => {
                 const p = properties.find((x) => x.name === label);
                 if (p)

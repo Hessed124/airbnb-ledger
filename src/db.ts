@@ -1,11 +1,18 @@
 import Dexie, { Table } from 'dexie';
-import { Booking, Expense, Property, RecurringExpense } from './types';
+import {
+  Booking,
+  Expense,
+  Income,
+  Property,
+  RecurringExpense,
+} from './types';
 
 class AppDB extends Dexie {
   properties!: Table<Property, string>;
   bookings!: Table<Booking, string>;
   expenses!: Table<Expense, string>;
   recurring_expenses!: Table<RecurringExpense, string>;
+  incomes!: Table<Income, string>;
 
   constructor() {
     super('airbnb-ledger-v2');
@@ -19,6 +26,9 @@ class AppDB extends Dexie {
       bookings: 'id, propertyId, checkIn, platform, country, createdAt',
       expenses: 'id, propertyId, category, date, createdAt',
       recurring_expenses: 'id, propertyId, active, createdAt',
+    });
+    this.version(3).stores({
+      incomes: 'id, propertyId, category, date, createdAt',
     });
   }
 }

@@ -92,6 +92,25 @@ export interface Expense {
   createdAt: number;
 }
 
+// 예약 외 수입 (계좌 입금, 환급금 등)
+export const INCOME_CATEGORIES = [
+  '계좌 입금',
+  '환급금',
+  '보증금/위약금',
+  '이자',
+  '기타 수입',
+] as const;
+
+export interface Income {
+  id: string;
+  propertyId: string | null;
+  category: string;
+  amount: number;
+  date: string;
+  notes?: string;
+  createdAt: number;
+}
+
 export interface RecurringExpense {
   id: string;
   propertyId: string | null;

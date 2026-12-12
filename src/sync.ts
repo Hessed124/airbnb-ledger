@@ -4,6 +4,7 @@ import {
   Booking,
   BookingStatus,
   Expense,
+  Income,
   Platform,
   Property,
   RecurringExpense,
@@ -55,6 +56,18 @@ function rowToExpense(r: Row): Expense {
   };
 }
 
+function rowToIncome(r: Row): Income {
+  return {
+    id: r.id as string,
+    propertyId: (r.property_id as string | null) ?? null,
+    category: r.category as string,
+    amount: Number(r.amount),
+    date: r.date as string,
+    notes: (r.notes as string | null) ?? undefined,
+    createdAt: new Date(r.created_at as string).getTime(),
+  };
+}
+
 function rowToRecurring(r: Row): RecurringExpense {
   return {
     id: r.id as string,
@@ -76,29 +89,35 @@ async function getUserId(): Promise<string> {
 }
 
 export async function syncAll(): Promise<void> {
-  const [propsRes, bksRes, expsRes, recRes] = await Promise.all([
+  const [propsRes, bksRes, expsRes, recRes, incRes] = await Promise.all([
     supabase.from('properties').select('*'),
     supabase.from('bookings').select('*'),
     supabase.from('expenses').select('*'),
     supabase.from('recurring_expenses').select('*'),
+    supabase.from('incomes').select('*'),
   ]);
   if (propsRes.error) throw propsRes.error;
   if (bksRes.error) throw bksRes.error;
   if (expsRes.error) throw expsRes.error;
-  // recurring 테이블이 없는 환경(마이그레이션 미실행)에서도 무중단 — 에러는 무시
+  // recurring / incomes 테이블이 없는 환경(마이그레이션 미실행)에서도 무중단 — 에러는 무시
   const recOk = !recRes.error;
+  const incOk = !incRes.error;
 
   const props = (propsRes.data ?? []).map(rowToProperty);
   const bks = (bksRes.data ?? []).map(rowToBooking);
   const exps = (expsRes.data ?? []).map(rowToExpense);
   const recs = recOk ? (recRes.data ?? []).map(rowToRecurring) : [];
+  const incs = incOk ? (incRes.data ?? []).map(rowToIncome) : [];
 
   await db.transaction(
     'rw',
-    db.properties,
-    db.bookings,
-    db.expenses,
-    db.recurring_expenses,
+    [
+      db.properties,
+      db.bookings,
+      db.expenses,
+      db.recurring_expenses,
+      db.incomes,
+    ],
     async () => {
       await db.properties.clear();
       await db.bookings.clear();
@@ -108,6 +127,11 @@ export async function syncAll(): Promise<void> {
       if (bks.length) await db.bookings.bulkAdd(bks);
       if (exps.length) await db.expenses.bulkAdd(exps);
       if (recs.length) await db.recurring_expenses.bulkAdd(recs);
+      // 테이블 조회가 실패했으면 로컬 데이터는 건드리지 않는다
+      if (incOk) {
+        await db.incomes.clear();
+        if (incs.length) await db.incomes.bulkAdd(incs);
+      }
     },
   );
 }
@@ -128,6 +152,11 @@ export function subscribeRealtime(onChange: () => void) {
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'expenses' },
+      onChange,
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'incomes' },
       onChange,
     )
     .subscribe();
@@ -300,6 +329,68 @@ export async function deleteExpense(id: string): Promise<void> {
   await db.expenses.delete(id);
 }
 
+// 예약 외 수입 (incomes 테이블 — supabase/migrations/005_incomes.sql)
+function incomeTableHint(err: { message?: string; code?: string }): Error {
+  if (
+    err.code === '42P01' ||
+    err.code === 'PGRST205' ||
+    /incomes/.test(err.message ?? '')
+  ) {
+    return new Error(
+      'Supabase에 incomes 테이블이 없어요. supabase/migrations/005_incomes.sql 을 SQL Editor에서 실행해주세요.',
+    );
+  }
+  return new Error(err.message ?? '알 수 없는 오류');
+}
+
+export async function addIncome(
+  input: Omit<Income, 'id' | 'createdAt'>,
+): Promise<Income> {
+  const userId = await getUserId();
+  const { data, error } = await supabase
+    .from('incomes')
+    .insert({
+      user_id: userId,
+      property_id: input.propertyId,
+      category: input.category,
+      amount: input.amount,
+      date: input.date,
+      notes: input.notes ?? null,
+    })
+    .select()
+    .single();
+  if (error) throw incomeTableHint(error);
+  const income = rowToIncome(data);
+  await db.incomes.put(income);
+  return income;
+}
+
+export async function updateIncome(
+  id: string,
+  input: Omit<Income, 'id' | 'createdAt'>,
+): Promise<void> {
+  const { data, error } = await supabase
+    .from('incomes')
+    .update({
+      property_id: input.propertyId,
+      category: input.category,
+      amount: input.amount,
+      date: input.date,
+      notes: input.notes ?? null,
+    })
+    .eq('id', id)
+    .select()
+    .single();
+  if (error) throw incomeTableHint(error);
+  await db.incomes.put(rowToIncome(data));
+}
+
+export async function deleteIncome(id: string): Promise<void> {
+  const { error } = await supabase.from('incomes').delete().eq('id', id);
+  if (error) throw incomeTableHint(error);
+  await db.incomes.delete(id);
+}
+
 export async function clearAll(): Promise<void> {
   const [props, bks, exps] = await Promise.all([
     supabase
@@ -318,15 +409,19 @@ export async function clearAll(): Promise<void> {
   if (props.error) throw props.error;
   if (bks.error) throw bks.error;
   if (exps.error) throw exps.error;
+  // incomes 테이블이 없을 수 있으므로 실패해도 무시
+  await supabase
+    .from('incomes')
+    .delete()
+    .neq('id', '00000000-0000-0000-0000-000000000000');
   await db.transaction(
     'rw',
-    db.properties,
-    db.bookings,
-    db.expenses,
+    [db.properties, db.bookings, db.expenses, db.incomes],
     async () => {
       await db.properties.clear();
       await db.bookings.clear();
       await db.expenses.clear();
+      await db.incomes.clear();
     },
   );
 }

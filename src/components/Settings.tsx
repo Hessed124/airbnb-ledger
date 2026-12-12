@@ -904,7 +904,7 @@ export function Settings() {
             JSON 백업
           </button>
           <label className="btn block file-label">
-            JSON 복원 (숙소만)
+            JSON 복원 (전체)
             <input
               type="file"
               accept="application/json,.json"

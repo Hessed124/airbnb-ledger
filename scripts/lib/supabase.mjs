@@ -22,7 +22,7 @@ function loadEnvLocal() {
 
 export function getSupabaseClient() {
   const env = { ...loadEnvLocal(), ...process.env };
-  const url = env.SUPABASE_URL || 'https://kixcgiogadkexrbfwmbv.supabase.co';
+  const url = env.SUPABASE_URL || 'https://lkldzhgljkfsgjjxrvfn.supabase.co';
   const key = env.SUPABASE_SERVICE_ROLE_KEY;
   if (!key) {
     throw new Error(

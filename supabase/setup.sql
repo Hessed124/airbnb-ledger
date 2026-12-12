@@ -159,6 +159,15 @@ drop policy if exists "own_msgs" on gmail_processed_messages;
 create policy "own_msgs" on gmail_processed_messages for all
   using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
+-- ---------- 테이블 권한 ----------
+-- 최근 Supabase 프로젝트는 새 테이블을 Data API 에 자동 노출하지 않으므로 명시적으로 부여.
+-- 로그인한 사용자(authenticated)만 접근, 실제 행 단위 제한은 위 RLS 정책이 담당.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on
+  properties, bookings, recurring_expenses, expenses, incomes,
+  user_google_tokens, gmail_sync_state, gmail_processed_messages
+  to authenticated;
+
 -- ---------- Realtime (다른 기기 변경 즉시 반영) ----------
 do $$
 declare t text;

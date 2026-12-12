@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { db } from '../db';
-import { Booking } from '../types';
+import { Booking, Income } from '../types';
 import { COUNTRIES, PLATFORMS } from '../data';
 import { flagEmoji, formatKRW, monthRange, prorateBookingForMonth, todayYmd } from '../utils';
 
@@ -33,6 +33,7 @@ function daysBetween(a: string, b: string): number {
 }
 import { deleteBooking } from '../sync';
 import { BookingForm } from './BookingForm';
+import { IncomeForm } from './IncomeForm';
 
 export function Bookings() {
   const today = new Date();
@@ -41,6 +42,8 @@ export function Bookings() {
   const [filterProperty, setFilterProperty] = useState<string | 'all'>('all');
   const [editing, setEditing] = useState<Booking | null>(null);
   const [showForm, setShowForm] = useState(false);
+  const [editingIncome, setEditingIncome] = useState<Income | null>(null);
+  const [showIncomeForm, setShowIncomeForm] = useState(false);
 
   const range = monthRange(year, month);
 
@@ -61,6 +64,25 @@ export function Bookings() {
     }
     return [...list].sort((a, b) => b.checkIn.localeCompare(a.checkIn));
   }, [monthBookings, filterProperty]);
+
+  // 예약 외 수입 (입금일 기준 해당 월)
+  const monthIncomesRaw =
+    useLiveQuery(
+      () =>
+        db.incomes
+          .where('date')
+          .between(range.start, range.end, true, true)
+          .toArray(),
+      [range.start, range.end],
+    ) ?? [];
+  const otherIncomes = useMemo(() => {
+    const list =
+      filterProperty === 'all'
+        ? monthIncomesRaw
+        : monthIncomesRaw.filter((i) => i.propertyId === filterProperty);
+    return [...list].sort((a, b) => b.date.localeCompare(a.date));
+  }, [monthIncomesRaw, filterProperty]);
+  const otherTotal = otherIncomes.reduce((s, i) => s + i.amount, 0);
 
   const proratedBookings = useMemo(
     () => bookings.map((b) => prorateBookingForMonth(b, year, month)),
@@ -114,6 +136,14 @@ export function Bookings() {
     setEditing(null);
     setShowForm(true);
   };
+  const handleAddIncome = () => {
+    setEditingIncome(null);
+    setShowIncomeForm(true);
+  };
+  const handleEditIncome = (i: Income) => {
+    setEditingIncome(i);
+    setShowIncomeForm(true);
+  };
   const handleEdit = (b: Booking) => {
     setEditing(b);
     setShowForm(true);
@@ -133,9 +163,14 @@ export function Bookings() {
     <div className="screen">
       <div className="screen-header">
         <h1>수입</h1>
-        <button className="btn primary" onClick={handleAdd}>
-          + 수입 추가
-        </button>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <button className="btn" onClick={handleAddIncome}>
+            + 기타 수입
+          </button>
+          <button className="btn primary" onClick={handleAdd}>
+            + 예약
+          </button>
+        </div>
       </div>
 
       <div className="month-nav">
@@ -173,11 +208,23 @@ export function Bookings() {
 
       <div className="card">
         <div className="metric large">
-          <span>매출</span>
+          <span>수입</span>
           <strong style={{ color: 'var(--pos)' }}>
-            {formatKRW(totalRevenue)}
+            {formatKRW(totalRevenue + otherTotal)}
           </strong>
         </div>
+        {otherTotal > 0 && (
+          <>
+            <div className="metric">
+              <span className="muted">예약 매출</span>
+              <span>{formatKRW(totalRevenue)}</span>
+            </div>
+            <div className="metric">
+              <span className="muted">기타 수입 {otherIncomes.length}건</span>
+              <span>{formatKRW(otherTotal)}</span>
+            </div>
+          </>
+        )}
         <hr />
         <div className="metric">
           <span>예약 {bookings.length}건</span>
@@ -373,6 +420,50 @@ export function Bookings() {
             );
           })}
         </div>
+      )}
+
+      {otherIncomes.length > 0 && (
+        <>
+          <div className="eyebrow" style={{ margin: '20px 0 8px' }}>
+            기타 수입 · {formatKRW(otherTotal)}
+          </div>
+          <div className="list">
+            {otherIncomes.map((i) => {
+              const prop = properties.find((p) => p.id === i.propertyId);
+              return (
+                <div
+                  key={i.id}
+                  className="list-item"
+                  onClick={() => handleEditIncome(i)}
+                  style={
+                    prop ? { borderLeft: `3px solid ${prop.color}` } : undefined
+                  }
+                >
+                  <div className="item-main">
+                    <div className="item-title">{i.category}</div>
+                    <div className="item-meta">
+                      {prop ? prop.name : '공통'} · {i.date}
+                      {i.notes && <> · {i.notes}</>}
+                    </div>
+                  </div>
+                  <div className="item-amount">
+                    <span style={{ color: 'var(--pos)' }}>
+                      +{formatKRW(i.amount)}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      {showIncomeForm && (
+        <IncomeForm
+          income={editingIncome}
+          properties={properties}
+          onClose={() => setShowIncomeForm(false)}
+        />
       )}
 
       {showForm && (

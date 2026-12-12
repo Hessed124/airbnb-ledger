@@ -16,7 +16,7 @@ import {
   deleteBooking,
   deleteExpense,
   deleteProperty,
-  syncAll,
+  restoreBackup,
   syncAllIcals,
   updateProperty,
 } from '../sync';
@@ -393,12 +393,14 @@ export function Settings() {
     const bookings = await db.bookings.toArray();
     const expenses = await db.expenses.toArray();
     const incomes = await db.incomes.toArray();
+    const recurringExpenses = await db.recurring_expenses.toArray();
     const data = {
-      version: 2,
+      version: 3,
       exportedAt: new Date().toISOString(),
       properties: props,
       bookings,
       expenses,
+      recurringExpenses,
       incomes,
     };
     const blob = new Blob([JSON.stringify(data, null, 2)], {
@@ -496,35 +498,24 @@ export function Settings() {
     try {
       const text = await file.text();
       const data = JSON.parse(text);
+      const count = (k: string) =>
+        Array.isArray(data?.[k]) ? (data[k] as unknown[]).length : 0;
+      if (count('properties') === 0) {
+        alert('백업 파일에 숙소 데이터가 없어요. 올바른 백업 파일인지 확인해주세요.');
+        return;
+      }
       if (
         !confirm(
-          '클라우드의 현재 데이터를 모두 덮어쓰고 이 백업으로 복원할까요?',
+          `클라우드의 현재 데이터를 모두 지우고 이 백업으로 복원할까요?\n\n숙소 ${count('properties')} · 예약 ${count('bookings')} · 비용 ${count('expenses')} · 정기결제 ${count('recurringExpenses')} · 기타 수입 ${count('incomes')}`,
         )
       )
         return;
       setBusy(true);
 
-      // 안전하게: 기존 클라우드 데이터 삭제 후 일괄 insert
-      await clearAll();
-
-      const userRes = await supabase.auth.getUser();
-      const userId = userRes.data.user?.id;
-      if (!userId) throw new Error('Not authenticated');
-
-      if (Array.isArray(data.properties) && data.properties.length) {
-        const rows = data.properties.map((p: Property) => ({
-          user_id: userId,
-          name: p.name,
-          color: p.color,
-        }));
-        const r = await supabase.from('properties').insert(rows);
-        if (r.error) throw r.error;
-      }
-      // 예약/비용은 propertyId가 변경되므로 import 시 매핑 어려움 → 백업/복원은 같은 환경에서만 권장
-      // 단순화: 나머지 데이터는 import하지 않고 알림
-      await syncAll();
+      // 기존 클라우드 데이터를 지우고 백업의 모든 데이터를 원래 ID 그대로 복원
+      const r = await restoreBackup(data);
       alert(
-        '숙소 정보만 복원했어요. 예약/비용은 기존 ID 참조 문제로 복원하지 않았습니다.',
+        `복원 완료: 숙소 ${r.properties} · 예약 ${r.bookings} · 비용 ${r.expenses} · 정기결제 ${r.recurringExpenses} · 기타 수입 ${r.incomes}`,
       );
     } catch (err) {
       alert(

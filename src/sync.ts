@@ -391,6 +391,141 @@ export async function deleteIncome(id: string): Promise<void> {
   await db.incomes.delete(id);
 }
 
+// =================================================================
+// 백업(JSON) 복원 — 원래 ID를 그대로 써서 숙소↔예약/비용 연결을 유지한다.
+// 다른 Supabase 프로젝트로 이관할 때도 사용 (user_id만 현재 사용자로 바뀜).
+// =================================================================
+
+export interface BackupData {
+  properties?: Property[];
+  bookings?: Booking[];
+  expenses?: Expense[];
+  recurringExpenses?: RecurringExpense[];
+  incomes?: Income[];
+}
+
+export interface RestoreResult {
+  properties: number;
+  bookings: number;
+  expenses: number;
+  recurringExpenses: number;
+  incomes: number;
+}
+
+const iso = (ms: number | undefined) =>
+  new Date(typeof ms === 'number' && ms > 0 ? ms : Date.now()).toISOString();
+
+async function insertChunks(table: string, rows: Row[]): Promise<void> {
+  for (let i = 0; i < rows.length; i += 500) {
+    const { error } = await supabase.from(table).insert(rows.slice(i, i + 500));
+    if (error) throw new Error(`${table} 복원 실패: ${error.message}`);
+  }
+}
+
+export async function restoreBackup(data: BackupData): Promise<RestoreResult> {
+  const userId = await getUserId();
+  const props = data.properties ?? [];
+  const propIds = new Set(props.map((p) => p.id));
+  // 숙소가 없는 예약은 FK 위반이므로 제외
+  const bks = (data.bookings ?? []).filter((b) => propIds.has(b.propertyId));
+  const keepProp = (id: string | null | undefined) =>
+    id && propIds.has(id) ? id : null;
+  const exps = data.expenses ?? [];
+  const recs = data.recurringExpenses ?? [];
+  const incs = data.incomes ?? [];
+
+  await clearAll();
+  // clearAll은 정기결제를 지우지 않으므로 별도로 정리
+  await supabase
+    .from('recurring_expenses')
+    .delete()
+    .neq('id', '00000000-0000-0000-0000-000000000000');
+
+  await insertChunks(
+    'properties',
+    props.map((p) => ({
+      id: p.id,
+      user_id: userId,
+      name: p.name,
+      color: p.color,
+      ical_url: p.icalUrl ?? null,
+      created_at: iso(p.createdAt),
+    })),
+  );
+  await insertChunks(
+    'bookings',
+    bks.map((b) => ({
+      id: b.id,
+      user_id: userId,
+      property_id: b.propertyId,
+      guest_name: b.guestName ?? '',
+      country: b.country ?? '',
+      platform: b.platform,
+      guests: b.guests ?? 1,
+      nights: b.nights ?? 0,
+      check_in: b.checkIn,
+      check_out: b.checkOut,
+      revenue: b.revenue ?? 0,
+      notes: b.notes ?? null,
+      confirmation_code: b.confirmationCode ?? null,
+      status: b.status ?? 'confirmed',
+      created_at: iso(b.createdAt),
+    })),
+  );
+  await insertChunks(
+    'recurring_expenses',
+    recs.map((r) => ({
+      id: r.id,
+      user_id: userId,
+      property_id: keepProp(r.propertyId),
+      category: r.category,
+      amount: r.amount,
+      day_of_month: r.dayOfMonth,
+      notes: r.notes ?? null,
+      active: r.active,
+      start_month: r.startMonth ?? null,
+      created_at: iso(r.createdAt),
+    })),
+  );
+  await insertChunks(
+    'expenses',
+    exps.map((e) => ({
+      id: e.id,
+      user_id: userId,
+      property_id: keepProp(e.propertyId),
+      category: e.category,
+      amount: e.amount,
+      date: e.date,
+      notes: e.notes ?? null,
+      source_recurring_id: e.sourceRecurringId ?? null,
+      source_year_month: e.sourceYearMonth ?? null,
+      created_at: iso(e.createdAt),
+    })),
+  );
+  await insertChunks(
+    'incomes',
+    incs.map((i) => ({
+      id: i.id,
+      user_id: userId,
+      property_id: keepProp(i.propertyId),
+      category: i.category,
+      amount: i.amount,
+      date: i.date,
+      notes: i.notes ?? null,
+      created_at: iso(i.createdAt),
+    })),
+  );
+
+  await syncAll();
+  return {
+    properties: props.length,
+    bookings: bks.length,
+    expenses: exps.length,
+    recurringExpenses: recs.length,
+    incomes: incs.length,
+  };
+}
+
 export async function clearAll(): Promise<void> {
   const [props, bks, exps] = await Promise.all([
     supabase
